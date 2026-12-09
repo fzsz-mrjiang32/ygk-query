@@ -66,6 +66,20 @@ def client_ip(request: Request) -> str:
 async def access_log(request: Request, call_next):
     started = time.perf_counter()
     response = await call_next(request)
+
+    # v0.11.2：HTTPS 部署下消除「连接不安全」提示。
+    # 站点本身只请求同源资源，但历史页面里的 data: SVG favicon 曾带 http 命名空间，
+    # 加上后台可填 http 的 NPM 地址，Chrome 会把它判成混合内容。
+    # upgrade-insecure-requests 让浏览器自动升级任何遗漏的 http 子资源；HSTS 阻止后续降级。
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline'; connect-src 'self'; upgrade-insecure-requests",
+    )
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer-when-downgrade")
+
     path = request.url.path
     # 只记录前端访问与查询接口，避免后台轮询把日志刷满
     if not path.startswith(("/api/admin", "/favicon")):
