@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>云管控接口调用</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230f172a'/%3E%3Crect x='5' y='4' width='14' height='16' rx='2.5' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3Cpath d='M8 9h8M8 12.5h3M13 12.5h3M8 16h3' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --ink:#0f172a;
+    --ink-2:#334155;
+    --muted:#7b8698;
+    --line:#e6e8ee;
+    --line-soft:#eef0f4;
+    --field:#fbfbfd;
+    --bg:#f5f6f9;
+    --accent:#2f5cf6;
+    --ok:#0f9d6b;
+    --bad:#e0483f;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{height:100%}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    color:var(--ink);
+    background:var(--bg);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:28px 16px;
+    min-height:100%;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before,body::after{
+    content:"";position:fixed;border-radius:50%;filter:blur(90px);pointer-events:none;z-index:0;
+  }
+  body::before{
+    width:520px;height:520px;left:-140px;top:-160px;
+    background:radial-gradient(circle,rgba(47,92,246,.16),rgba(47,92,246,0) 70%);
+  }
+  body::after{
+    width:560px;height:560px;right:-180px;bottom:-220px;
+    background:radial-gradient(circle,rgba(16,185,129,.14),rgba(16,185,129,0) 70%);
+  }
+
+  .card{
+    position:relative;z-index:1;
+    width:min(660px,100%);
+    background:#fff;
+    border:1px solid rgba(15,23,42,.06);
+    border-radius:22px;
+    padding:26px 26px 22px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04),0 28px 64px -28px rgba(16,24,40,.22);
+  }
+
+  /* ---------- header ---------- */
+  .head{display:flex;align-items:flex-start;gap:13px;margin-bottom:20px}
+  .mark{
+    flex:none;width:40px;height:40px;border-radius:12px;
+    background:linear-gradient(160deg,#1e293b,#0f172a);
+    display:grid;place-items:center;color:#fff;
+    box-shadow:0 6px 16px -6px rgba(15,23,42,.5);
+  }
+  .mark svg{width:20px;height:20px}
+  .head h1{font-size:18px;line-height:1.25;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
+  .meta{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
+  .meta i{font-style:normal;opacity:.45;margin:0 5px}
+
+  /* ---------- section ---------- */
+  .label{
+    display:flex;align-items:center;justify-content:space-between;
+    font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--muted);
+    text-transform:uppercase;margin:0 0 8px;
+  }
+  .label span.hint{font-weight:500;letter-spacing:0;text-transform:none;font-size:11px;color:#9aa3b2}
+
+  .seg{
+    display:flex;gap:3px;padding:3px;background:#f1f3f7;border-radius:12px;margin-bottom:14px;
+  }
+  .seg button{
+    flex:1;border:0;background:transparent;border-radius:9px;
+    padding:8px 6px;font-size:12.5px;font-weight:550;color:#64748b;
+    font-family:inherit;cursor:pointer;transition:.18s;white-space:nowrap;
+  }
+  .seg button:hover{color:var(--ink-2)}
+  .seg button[aria-selected="true"]{
+    background:#fff;color:var(--ink);
+    box-shadow:0 1px 2px rgba(16,24,40,.08),0 1px 1px rgba(16,24,40,.04);
+  }
+  .seg b{font-family:var(--mono);font-size:10px;opacity:.55;margin-left:3px}
+
+  .field{margin-bottom:12px}
+  .input{
+    width:100%;height:44px;padding:0 13px;
+    font-family:var(--mono);font-size:13.5px;letter-spacing:.02em;color:var(--ink);
+    background:var(--field);border:1px solid var(--line);border-radius:11px;
+    transition:.16s;outline:none;
+  }
+  .input::placeholder{color:#b3bac7;font-family:inherit;letter-spacing:0}
+  .input:focus{background:#fff;border-color:#c3cdff;box-shadow:0 0 0 3.5px rgba(47,92,246,.13)}
+  .input.bad{border-color:#f3b7b3;box-shadow:0 0 0 3.5px rgba(224,72,63,.1)}
+
+  /* deviceId preview */
+  .did{
+    display:flex;align-items:center;gap:10px;
+    background:linear-gradient(180deg,#fafbfd,#f5f7fa);
+    border:1px dashed #dfe3ec;border-radius:11px;
+    padding:10px 12px;margin-bottom:16px;
+  }
+  .did .k{font-size:10.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);text-transform:uppercase;flex:none}
+  .did .v{font-family:var(--mono);font-size:13.5px;font-weight:600;letter-spacing:.06em;color:var(--ink);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .did .v.empty{color:#b3bac7;font-weight:500;letter-spacing:0}
+
+  /* buttons */
+  .row{display:flex;gap:9px}
+  .btn{
+    flex:1;height:46px;border:0;border-radius:12px;cursor:pointer;
+    font-family:inherit;font-size:14px;font-weight:600;letter-spacing:.01em;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    transition:transform .14s,box-shadow .18s,background .18s,opacity .18s;
+  }
+  .btn-primary{
+    background:linear-gradient(180deg,#1b2537,#0f172a);color:#fff;
+    box-shadow:0 8px 20px -10px rgba(15,23,42,.7),inset 0 1px 0 rgba(255,255,255,.09);
+  }
+  .btn-primary:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 12px 26px -10px rgba(15,23,42,.72),inset 0 1px 0 rgba(255,255,255,.12)}
+  .btn-primary:active:not(:disabled){transform:translateY(0)}
+  .btn-primary:disabled{opacity:.62;cursor:not-allowed}
+  .btn-ghost{
+    flex:none;width:auto;padding:0 16px;background:#fff;color:var(--ink-2);
+    border:1px solid var(--line);font-weight:550;font-size:13px;
+  }
+  .btn-ghost:hover{background:#f8f9fc;border-color:#d8dce6}
+  .spin{width:15px;height:15px;border:2px solid rgba(255,255,255,.32);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* collapsible */
+  details{border-top:1px solid var(--line-soft);margin-top:14px;padding-top:2px}
+  details summary{
+    list-style:none;cursor:pointer;padding:10px 0 2px;
+    font-size:12px;font-weight:550;color:#64748b;display:flex;align-items:center;gap:6px;
+    user-select:none;
+  }
+  details summary::-webkit-details-marker{display:none}
+  details summary:hover{color:var(--ink)}
+  details summary .caret{transition:transform .2s;font-size:9px;opacity:.6}
+  details[open] summary .caret{transform:rotate(90deg)}
+  details summary .tag{
+    margin-left:auto;font-family:var(--mono);font-size:10px;color:#9aa3b2;
+    background:#f4f6f9;padding:2px 6px;border-radius:5px;
+  }
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:12px 0 4px}
+  .grid .cell{display:flex;flex-direction:column;gap:5px}
+  .grid label{font-size:10.5px;color:#8d97a8;font-weight:500;letter-spacing:.02em}
+  .grid .input{height:36px;font-size:12.5px;border-radius:9px}
+  .grid .cell.wide{grid-column:1 / -1}
+
+  /* ---------- result ---------- */
+  .result{margin-top:16px;display:none}
+  .result.show{display:block;animation:rise .32s cubic-bezier(.2,.7,.3,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  .status{
+    display:flex;align-items:center;gap:9px;
+    padding:12px 13px;border-radius:12px;font-size:13px;font-weight:600;
+  }
+  .status.ok{background:#f0faf5;border:1px solid #cdeee0;color:#0a7a54}
+  .status.bad{background:#fdf3f2;border:1px solid #f6d5d2;color:#b3352c}
+  .status.warn{background:#fefaf0;border:1px solid #f4e6c4;color:#9a6c14}
+  .status .sub{margin-left:auto;font-weight:500;font-size:11.5px;font-family:var(--mono);opacity:.8}
+  .status .step{flex:none;width:18px;height:18px;border-radius:6px;display:grid;place-items:center;
+    font-family:var(--mono);font-size:10.5px;font-weight:700}
+  .status.ok .step{background:rgba(15,157,107,.14);color:#0a7a54}
+  .status.bad .step{background:rgba(224,72,63,.13);color:#b3352c}
+  .status.warn .step{background:rgba(202,138,4,.14);color:#9a6c14}
+  .tip{margin:9px 0 0;font-size:11px;color:#9aa3b2;display:flex;align-items:center;gap:5px}
+  .tip svg{width:11px;height:11px;opacity:.75;flex:none}
+
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line-soft);border:1px solid var(--line-soft);border-radius:12px;overflow:hidden;margin-top:10px}
+  .kv .item{background:#fff;padding:11px 13px}
+  .kv .item.wide{grid-column:1 / -1}
+  .kv .k{font-size:10.5px;color:#8d97a8;margin-bottom:3px;letter-spacing:.02em}
+  .kv .v{font-size:13px;color:var(--ink);font-weight:550;word-break:break-all}
+  .kv .v.mono{font-family:var(--mono);font-size:12px;font-weight:500}
+
+  pre.raw{
+    margin:10px 0 0;padding:12px 13px;background:#f8f9fc;border:1px solid var(--line-soft);
+    border-radius:11px;font-family:var(--mono);font-size:11.5px;line-height:1.65;color:#3c4759;
+    max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all;
+  }
+  .saved{
+    margin-top:10px;display:flex;align-items:center;gap:6px;
+    font-size:10.5px;color:#9aa3b2;font-family:var(--mono);
+  }
+  .saved .dot{width:5px;height:5px;border-radius:50%;background:#0f9d6b;opacity:.7}
+  .copy{
+    border:1px solid var(--line);background:#fff;color:#64748b;
+    font-family:inherit;font-size:10.5px;padding:4px 9px;border-radius:6px;cursor:pointer;transition:.15s;
+  }
+  .copy:hover{background:#f6f7fa;color:var(--ink)}
+
+  .foot{
+    margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft);
+    display:flex;align-items:center;gap:6px;font-size:10.5px;color:#9aa3b2;
+  }
+  .foot svg{width:11px;height:11px;opacity:.7}
+
+  .toast{
+    position:fixed;left:50%;bottom:34px;transform:translate(-50%,14px);
+    background:#0f172a;color:#fff;font-size:12px;padding:9px 16px;border-radius:9px;
+    box-shadow:0 12px 30px -10px rgba(15,23,42,.5);opacity:0;pointer-events:none;
+    transition:.24s;z-index:9;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:520px){
+    .card{padding:20px 17px 18px;border-radius:18px}
+    .grid,.kv{grid-template-columns:1fr}
+    .btn-ghost{padding:0 13px}
+    .label span.hint{display:none}
+  }
+</style>
+</head>
+<body>
+<main class="card">
+
+  <div class="head">
+    <div class="mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="2" width="18" height="20" rx="3"/><path d="M8 6.5h8"/><path d="M7 11h2M11 11h2M15 11h2M7 14.5h2M11 14.5h2M15 14.5h2"/><path d="M10.5 18.5h3"/>
+      </svg>
+    </div>
+    <div>
+      <h1>YGK OUT</h1>
+      <div class="meta">deviceKey<i>·</i>RSA PKCS#1 v1.5<i>·</i>MD5</div>
+    </div>
+  </div>
+
+  <div class="label">标识来源<span class="hint">决定 deviceId 的生成与设备信息填充</span></div>
+  <div class="seg" id="seg" role="tablist" aria-label="标识来源">
+    <button role="tab" data-branch="S" aria-selected="true">序列号<b>S</b></button>
+    <button role="tab" data-branch="M" aria-selected="false">MAC地址<b>M</b></button>
+    <button role="tab" data-branch="A" aria-selected="false">AndroidID<b>A</b></button>
+  </div>
+
+  <div class="field">
+    <input class="input" id="hwInput" spellcheck="false" autocomplete="off" placeholder="输入硬件标识">
+  </div>
+
+  <div class="did">
+    <span class="k">设备ID</span>
+    <span class="v empty" id="didText">等待输入</span>
+    <button class="copy" id="copyDid" style="display:none">复制</button>
+  </div>
+
+  <div class="row">
+    <button class="btn btn-primary" id="query">查询</button>
+    <button class="btn btn-ghost" id="reset">重置</button>
+  </div>
+  <p class="tip">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    查询结果来自上游设备绑定接口，每次查询都会写入后台记录
+  </p>
+
+  <details id="adv">
+    <summary><span class="caret">▶</span>设备档案 <span class="tag" id="profTag">10 项</span></summary>
+    <div class="grid" id="profile"></div>
+  </details>
+
+  <details>
+    <summary><span class="caret">▶</span>请求详情 <span class="tag" id="reqTag">未发送</span></summary>
+    <pre class="raw" id="reqRaw">查询后显示加密字段长度与分块信息。</pre>
+  </details>
+
+  <section class="result" id="result"></section>
+
+  <div class="foot">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    RSA 加密后请求上游 · 查询记录入库
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const DEFAULTS = {
+    mac: 'FF:FF:FF:FF:FF:FF',
+    androidId: 'abcdef1234567890',
+    serial: 'ACME9X6400G00000',
+    profile: {
+      manufacturer: 'HONOR', brand: 'HONOR', model: 'NDL-W00', version: '12',
+      system: '14', screen: '2000x1200', battery: '100',
+      deviceName: '荣耀平板Z5第二代', totalSpace: '128000000000', usableSpace: '10000000000'
+    }
+  };
+  const PROFILE_FIELDS = [
+    ['manufacturer', '厂商 manufacturer'], ['brand', '品牌 brand'],
+    ['model', '型号 model'], ['version', '版本 version'],
+    ['system', '系统 system'], ['screen', '分辨率 screen'],
+    ['battery', '电量 battery'], ['deviceName', '设备名 deviceName'],
+    ['totalSpace', '总空间 totalSpace'], ['usableSpace', '可用空间 usableSpace']
+  ];
+  const PLACEHOLDER = {
+    S: ['序列号', '如 ACME9X6400G00000'],
+    M: ['WiFi MAC 地址', '如 FF:FF:FF:FF:FF:FF'],
+    A: ['Android ID', '如 abcdef1234567890']
+  };
+  const $ = s => document.querySelector(s);
+  const seg = $('#seg'), hwInput = $('#hwInput'), didText = $('#didText'), copyDid = $('#copyDid');
+  const queryBtn = $('#query'), resetBtn = $('#reset');
+  const resultEl = $('#result'), reqRaw = $('#reqRaw'), reqTag = $('#reqTag'), profTag = $('#profTag');
+  const toastEl = $('#toast');
+
+  const state = {
+    branch: 'S',
+    mac: DEFAULTS.mac,
+    androidId: DEFAULTS.androidId,
+    serial: DEFAULTS.serial,
+    profile: { ...DEFAULTS.profile },
+    busy: false
+  };
+
+  /* ---------- MD5：仅用于本地实时预览 deviceId ---------- */
+  function md5(str) {
+    const bytes = new TextEncoder().encode(str);
+    const bitLen = bytes.length * 8;
+    const total = (((bytes.length + 8) >> 6) + 1) * 64;
+    const buf = new Uint8Array(total);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(total - 8, bitLen >>> 0, true);
+    dv.setUint32(total - 4, Math.floor(bitLen / 4294967296), true);
+
+    const S = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+               5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+               4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+               6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+    const K = new Int32Array(64);
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    const rotl = (x, c) => (x << c) | (x >>> (32 - c));
+    for (let off = 0; off < total; off += 64) {
+      const M = new Int32Array(16);
+      for (let i = 0; i < 16; i++) M[i] = dv.getInt32(off + i * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+        else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        F = (F + A + K[i] + M[g]) | 0;
+        A = D; D = C; C = B;
+        B = (B + rotl(F, S[i])) | 0;
+      }
+      a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+    }
+    const out = new DataView(new ArrayBuffer(16));
+    out.setInt32(0, a0, true); out.setInt32(4, b0, true);
+    out.setInt32(8, c0, true); out.setInt32(12, d0, true);
+    let hex = '';
+    for (let i = 0; i < 16; i++) hex += out.getUint8(i).toString(16).padStart(2, '0');
+    return hex;
+  }
+  const deviceId = hw => md5(hw).slice(8, 24).toUpperCase();
+
+  /* ---------- 设备档案 ---------- */
+  PROFILE_FIELDS.forEach(([key, label]) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (key === 'deviceName' ? ' wide' : '');
+    cell.innerHTML = `<label>${label}</label><input class="input" data-p="${key}" spellcheck="false">`;
+    $('#profile').appendChild(cell);
+  });
+  $('#profile').addEventListener('input', e => {
+    const k = e.target.dataset.p;
+    if (k) state.profile[k] = e.target.value;
+  });
+  profTag.textContent = PROFILE_FIELDS.length + ' 项';
+
+  function paintProfile() {
+    document.querySelectorAll('[data-p]').forEach(el => { el.value = state.profile[el.dataset.p] ?? ''; });
+  }
+
+  /* ---------- 输入与预览 ---------- */
+  const valueKey = () => state.branch === 'S' ? 'serial' : state.branch === 'M' ? 'mac' : 'androidId';
+  const currentValue = () => state[valueKey()];
+  const setCurrentValue = v => { state[valueKey()] = v; };
+
+  function paintInput() {
+    hwInput.placeholder = PLACEHOLDER[state.branch][1];
+    hwInput.value = currentValue();
+    hwInput.classList.remove('bad');
+    updateDid();
+  }
+
+  function updateDid() {
+    const raw = (hwInput.value || '').trim();
+    if (!raw) {
+      didText.textContent = '等待输入';
+      didText.classList.add('empty');
+      copyDid.style.display = 'none';
+      return;
+    }
+    const norm = state.branch === 'M' ? raw.replace(/[:-]/g, '').toUpperCase() : raw;
+    didText.textContent = deviceId(state.branch + '_' + norm);
+    didText.classList.remove('empty');
+    copyDid.style.display = '';
+  }
+
+  seg.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-branch]');
+    if (!btn || btn.dataset.branch === state.branch) return;
+    state.branch = btn.dataset.branch;
+    seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+    paintInput();
+  });
+
+  hwInput.addEventListener('input', () => {
+    setCurrentValue(hwInput.value.trim());
+    hwInput.classList.remove('bad');
+    updateDid();
+  });
+
+  /* ---------- toast / copy ---------- */
+  let toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    toast('已复制');
+  }
+  copyDid.addEventListener('click', () => copyText(didText.textContent));
+
+  /* ---------- 渲染工具 ---------- */
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function shell(cls, title, sub, icon) {
+    return `<div class="status ${cls}"><span class="step">${icon}</span>${esc(title)}<span class="sub">${esc(sub)}</span></div>`;
+  }
+  const kvRows = arr => arr.filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '');
+  function kvGrid(rows) {
+    return `<div class="kv">${rows.map(([k, v], i) =>
+      `<div class="item${rows.length % 2 === 1 && i === rows.length - 1 ? ' wide' : ''}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`
+    ).join('')}</div>`;
+  }
+  function rawBlock(obj, open) {
+    const text = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+    return `<details${open ? ' open' : ''}><summary><span class="caret">▶</span>原始响应<span class="tag">${text.length} B</span></summary>
+      <pre class="raw">${esc(text)}</pre></details>`;
+  }
+
+  function setBusy(on) {
+    state.busy = on;
+    queryBtn.disabled = on;
+    queryBtn.innerHTML = on ? '<span class="spin"></span>查询中…' : '查询';
+  }
+
+  function paintRequest(meta) {
+    reqTag.textContent = meta.device_bytes + ' B · ' + meta.chunks + ' 块';
+    reqRaw.textContent =
+      'POST ' + meta.endpoint + '\n' +
+      'Content-Type: application/x-www-form-urlencoded\n\n' +
+      'deviceKey  = ' + meta.device_key_head + '…  (' + meta.device_key_len + ' chars)\n' +
+      'jsonDevice = <RSA 密文>  (' + meta.json_device_len + ' chars)\n' +
+      'extraInfo  = <RSA 密文>  (' + meta.extra_info_len + ' chars)\n\n' +
+      '// 明文 jsonDevice\n' + meta.plain_device;
+  }
+
+  /* ---------- 查询 ---------- */
+  async function run() {
+    if (state.busy) return;
+    const value = (hwInput.value || '').trim();
+    if (!value) {
+      hwInput.classList.add('bad');
+      hwInput.focus();
+      toast('请先填写' + PLACEHOLDER[state.branch][0]);
+      return;
+    }
+    setCurrentValue(value);
+    setBusy(true);
+    resultEl.classList.remove('show');
+    resultEl.innerHTML = '';
+    reqTag.textContent = '未发送';
+    reqRaw.textContent = '查询后显示加密字段长度与分块信息。';
+
+    try {
+      const resp = await fetch('/api/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ branch: state.branch, value, profile: state.profile })
+      });
+      const data = await resp.json().catch(() => null);
+
+      if (!resp.ok) {
+        const msg = (data && (data.detail || data.msg)) || ('请求失败 HTTP ' + resp.status);
+        resultEl.innerHTML = shell('bad', '查询未执行', 'HTTP ' + resp.status, '!') +
+          `<pre class="raw">${esc(msg)}</pre>`;
+        resultEl.classList.add('show');
+        return;
+      }
+
+      paintRequest(data.meta);
+      const devRows = [
+        ['设备ID', data.device.device_id], ['标识来源', data.device.branch_label],
+        ['硬件标识', data.device.hardware], ['型号', data.device.model]
+      ];
+
+      if (data.error) {
+        resultEl.innerHTML = shell('bad', '查询失败', data.latency_ms + 'ms', '!') +
+          kvGrid(devRows) + `<pre class="raw">${esc(data.error)}</pre>` +
+          `<div class="saved"><span class="dot"></span>已记录 #${data.record_id}</div>`;
+      } else if (data.bound) {
+        const d = data.data || {};
+        const rows = kvRows([
+          ['用户名', d.userName], ['姓名', d.name],
+          ['学校', d.organName], ['班级', d.groupName || d.className],
+          ['学段', d.periodName], ['用户 ID', d.userId],
+          ['手机号', d.phone],
+          ['有效期', d.useStartTime && d.useEndTime
+            ? String(d.useStartTime).slice(0, 10) + ' ~ ' + String(d.useEndTime).slice(0, 10) : '']
+        ]);
+        resultEl.innerHTML = shell('ok', '已绑定用户', 'HTTP ' + data.http + ' · ' + data.latency_ms + 'ms', '✓') +
+          kvGrid(rows) + rawBlock(d, false) +
+          `<div class="saved"><span class="dot"></span>已记录 #${data.record_id}</div>`;
+      } else {
+        resultEl.innerHTML = shell('warn', '未查询到绑定用户',
+            'HTTP ' + data.http + ' · status ' + data.status, 'i') +
+          kvGrid([['status', data.status], ['msg', data.msg || '—'],
+                  ['设备ID', data.device.device_id], ['型号', data.device.model]]) +
+          rawBlock({ status: data.status, msg: data.msg, data: null }, true) +
+          `<div class="saved"><span class="dot"></span>已记录 #${data.record_id}</div>`;
+      }
+      resultEl.classList.add('show');
+      gentleScroll(resultEl);
+    } catch (err) {
+      resultEl.innerHTML = shell('bad', '网络异常', '无法连接后端', '!') +
+        `<pre class="raw">${esc(err.message)}</pre>`;
+      resultEl.classList.add('show');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function gentleScroll(el) {
+    const r = el.getBoundingClientRect();
+    if (r.top > window.innerHeight - 120) {
+      window.scrollTo({ top: window.scrollY + r.top - 64, behavior: 'smooth' });
+    }
+  }
+
+  /* ---------- 重置 ---------- */
+  resetBtn.addEventListener('click', () => {
+    state.branch = 'S';
+    state.mac = DEFAULTS.mac;
+    state.androidId = DEFAULTS.androidId;
+    state.serial = DEFAULTS.serial;
+    state.profile = { ...DEFAULTS.profile };
+    seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.branch === 'S')));
+    paintProfile();
+    paintInput();
+    resultEl.classList.remove('show');
+    resultEl.innerHTML = '';
+    reqTag.textContent = '未发送';
+    reqRaw.textContent = '查询后显示加密字段长度与分块信息。';
+    toast('已恢复默认值');
+  });
+
+  queryBtn.addEventListener('click', run);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); run(); }
+  });
+
+  paintProfile();
+  paintInput();
+})();
+</script>
+</body>
+</html>
