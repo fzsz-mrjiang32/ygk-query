@@ -71,6 +71,12 @@ pip install -r requirements.txt
 - 同一 IP 连续输错 8 次会锁定 5 分钟（内存计数，重启清零）。
 - 脚本调用可直接带请求头：`curl -H "X-Admin-Key: 你的口令" http://localhost:8000/api/admin/stats`。
 
+## NPM 联动（用户策略）
+
+后台顶栏「NPM 联动」可配置 node-proxy-mitm 的 API 地址与密钥（地址需带 `/_console/api/v1`，密钥需 `policy:read` / `policy:write` 权限）。保存前会调用 NPM 的 `/me` 验证，配置存在 SQLite 的 `settings` 表，密钥只回掩码给前端。配置后可在查询详情里读写对应用户的策略 JSON。
+
+完整部署步骤（systemd / 反向代理 / 备份）见 [DEPLOY.md](DEPLOY.md)。
+
 ## 接口
 
 | 方法 | 路径 | 说明 |
@@ -85,6 +91,10 @@ pip install -r requirements.txt
 | `GET` | `/api/admin/queries/{id}` | 单条详情（含原始响应） |
 | `GET` | `/api/admin/requests` | 访问日志分页（`q`） |
 | `GET` | `/api/admin/export.csv` | 按当前筛选条件导出 CSV |
+| `GET` | `/api/admin/npm` | NPM 联动配置（密钥只回掩码） |
+| `GET` | `/api/admin/npm/status` | 测试已保存的 NPM 配置 |
+| `PUT` / `DELETE` | `/api/admin/npm` | 保存 / 清除 NPM 配置 |
+| `GET` / `PUT` / `DELETE` | `/api/admin/npm/policy` | 读写 / 删除用户策略 |
 
 除 `login` / `logout` / `session` 外，`/api/admin/*` 未登录一律返回 401。
 
@@ -114,6 +124,8 @@ pip install -r requirements.txt
 **requests**（前端访问日志）
 
 `id`、`created_at`、`ip`、`method`、`path`、`status`、`latency_ms`、`user_agent`、`referer`
+
+**settings**（NPM 联动配置：`npm_api_base` / `npm_api_key`）
 
 直接查库示例：
 

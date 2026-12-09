@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import config, crypto, db, upstream
+from . import config, crypto, db, npm, upstream
 
 VIEWS_DIR = config.BASE_DIR / "app" / "views"
 COOKIE_NAME = "ygk_admin"
@@ -285,6 +285,91 @@ def query(payload: dict[str, Any], request: Request) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- 后台管理
 admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+
+# ---------------------------------------------------------------- NPM 联动
+@admin_api.get("/npm")
+def npm_config() -> dict[str, Any]:
+    """当前联动配置（密钥只回掩码）"""
+    return npm.public_config()
+
+
+@admin_api.get("/npm/status")
+def npm_status() -> dict[str, Any]:
+    """测试已保存的配置是否可用"""
+    try:
+        info = npm.verify()
+    except npm.NpmError as exc:
+        raise HTTPException(exc.status, exc.message) from exc
+    return {"ok": True, "info": info}
+
+
+@admin_api.put("/npm")
+def npm_save(payload: dict[str, Any]) -> dict[str, Any]:
+    """保存前先调一次 /me 验证，验证不过不落库（避免存进一把错密钥）"""
+    api_base = str(payload.get("api_base", "")).strip()
+    api_key = str(payload.get("api_key", "")).strip()
+    if not api_base:
+        raise HTTPException(400, "请填写 NPM API 地址")
+    if not api_key:
+        # 允许只改地址：沿用已保存的密钥
+        api_key = npm.load_config()["api_key"]
+    if not api_key:
+        raise HTTPException(400, "请填写 API 密钥")
+
+    try:
+        info = npm.verify_with(api_base, api_key)
+    except npm.NpmError as exc:
+        raise HTTPException(exc.status, exc.message) from exc
+
+    db.set_setting(npm.KEY_BASE, api_base)
+    db.set_setting(npm.KEY_SECRET, api_key)
+    return {"ok": True, "info": info, **npm.public_config()}
+
+
+@admin_api.delete("/npm")
+def npm_clear() -> dict[str, Any]:
+    db.set_setting(npm.KEY_BASE, "")
+    db.set_setting(npm.KEY_SECRET, "")
+    return {"ok": True, **npm.public_config()}
+
+
+@admin_api.get("/npm/policy")
+def npm_policy(user: str = Query(..., min_length=1)) -> dict[str, Any]:
+    try:
+        data = npm.get_policy(user)
+    except npm.NpmError as exc:
+        raise HTTPException(exc.status, exc.message) from exc
+    return {"ok": True, "user": user, "policy": data}
+
+
+@admin_api.put("/npm/policy")
+def npm_policy_save(payload: dict[str, Any]) -> dict[str, Any]:
+    user = str(payload.get("user", "")).strip()
+    if not user:
+        raise HTTPException(400, "缺少用户名")
+    raw = payload.get("policy")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "{}")
+        except ValueError as exc:
+            raise HTTPException(400, "策略不是合法 JSON") from exc
+    if not isinstance(raw, dict):
+        raise HTTPException(400, "策略必须是 JSON 对象")
+    try:
+        data = npm.put_policy(user, raw, payload.get("note"))
+    except npm.NpmError as exc:
+        raise HTTPException(exc.status, exc.message) from exc
+    return {"ok": True, "user": user, "policy": data}
+
+
+@admin_api.delete("/npm/policy")
+def npm_policy_delete(user: str = Query(..., min_length=1)) -> dict[str, Any]:
+    try:
+        npm.delete_policy(user)
+    except npm.NpmError as exc:
+        raise HTTPException(exc.status, exc.message) from exc
+    return {"ok": True, "user": user, "deleted": True}
 
 
 @admin_api.get("/stats")

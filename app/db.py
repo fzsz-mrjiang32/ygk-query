@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS requests (
     referer    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_requests_created ON requests (created_at DESC);
+
+-- 键值配置（NPM 联动等运行期设置，改完立即生效，不需要改 .env 重启）
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
 """
 
 _QUERY_COLUMNS = (
@@ -89,6 +95,31 @@ def init() -> None:
     with connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+
+
+def get_setting(key: str, default: str = "") -> str:
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
+def get_settings(*keys: str) -> dict[str, str]:
+    if not keys:
+        return {}
+    marks = ", ".join("?" for _ in keys)
+    with connect() as conn:
+        rows = conn.execute(f"SELECT key, value FROM settings WHERE key IN ({marks})", keys).fetchall()
+    found = {r["key"]: r["value"] for r in rows}
+    return {k: found.get(k, "") for k in keys}
 
 
 def insert_query(record: dict[str, Any]) -> int:

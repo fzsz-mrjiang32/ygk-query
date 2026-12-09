@@ -198,6 +198,30 @@
 
   .loading{opacity:.5;transition:opacity .15s}
 
+  /* v0.11.1：NPM 联动（用户策略） */
+  .policy-box{border:1px solid var(--line-soft);border-radius:10px;padding:10px 12px;background:#fbfcfe}
+  .policy-head{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--muted);margin-bottom:8px}
+  .policy-head .btn{margin-left:auto}
+  .policy-text{
+    width:100%;min-height:110px;resize:vertical;padding:10px 11px;border:1px solid var(--line);
+    border-radius:9px;background:#fff;font-family:var(--mono);font-size:11.5px;line-height:1.6;
+    color:var(--ink);outline:none;
+  }
+  .policy-text:focus{border-color:#c3cdff;box-shadow:0 0 0 3px rgba(47,92,246,.12)}
+  .policy-foot{display:flex;align-items:center;gap:10px;margin-top:8px}
+  .policy-msg{font-size:11px;color:var(--muted-2)}
+  .policy-msg.ok{color:#0a7a54}
+  .policy-msg.bad{color:#b3352c}
+  .policy-foot .btn{margin-left:auto}
+  .form-row{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+  .form-row label{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.03em}
+  .form-row input{
+    height:34px;border:1px solid var(--line);border-radius:8px;background:var(--field);
+    padding:0 10px;font-family:var(--mono);font-size:12px;outline:none;
+  }
+  .form-row input:focus{background:#fff;border-color:#c3cdff;box-shadow:0 0 0 3px rgba(47,92,246,.12)}
+  .form-hint{font-size:10.5px;color:var(--muted-2);line-height:1.6}
+
   /* ---------- 口令登录 ---------- */
   .login{
     position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
@@ -261,6 +285,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
         刷新
       </button>
+      <button class="btn" id="linkage">NPM 联动</button>
       <button class="btn primary" id="export">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v11M7 12l5 5 5-5M5 20h14"/></svg>
         导出 CSV
@@ -419,6 +444,34 @@
   </div>
 </div>
 
+<div class="overlay" id="npmOverlay">
+  <div class="modal" style="width:min(560px,100%)">
+    <div class="modal-head">
+      <h3>NPM 联动</h3>
+      <span class="tag">node-proxy-mitm</span>
+      <button class="x" id="npmClose" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label>API 地址</label>
+        <input id="npmBase" placeholder="http://127.0.0.1:8080/_console/api/v1">
+        <div class="form-hint">要包含控制台前缀与版本，例如 <code>https://npm.example.com/_console/api/v1</code>。</div>
+      </div>
+      <div class="form-row">
+        <label>API 密钥</label>
+        <input id="npmKey" placeholder="npk_…（留空则保持不变）">
+        <div class="form-hint">在 NPM「设置 → 安全 → API 密钥」创建，勾选 <b>读取用户策略</b> 与 <b>写入用户策略</b>。密钥只存服务端，不会回显。</div>
+      </div>
+      <div class="form-hint" id="npmState">未配置</div>
+      <div class="policy-foot" style="margin-top:16px">
+        <button class="btn" id="npmTest">测试连接</button>
+        <button class="btn" id="npmClear">清除配置</button>
+        <button class="btn primary" id="npmSave">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -440,13 +493,24 @@
     timer: null
   };
 
-  async function api(url) {
-    const resp = await fetch(url, { headers: { accept: 'application/json' } });
+  async function api(url, opts = {}) {
+    const resp = await fetch(url, {
+      ...opts,
+      headers: { accept: 'application/json', ...(opts.headers || {}) }
+    });
     if (resp.status === 401) {
       showLogin('口令已失效，请重新输入');
       throw new Error('需要口令');
     }
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    if (!resp.ok) {
+      let msg = 'HTTP ' + resp.status;
+      try {
+        const body = await resp.json();
+        const detail = body && body.detail;
+        if (typeof detail === 'string' && detail) msg = detail;
+      } catch { /* 非 JSON 错误体 */ }
+      throw new Error(msg);
+    }
     return resp.json();
   }
 
@@ -687,14 +751,82 @@
           ${fm('手机号', d.phone || '—', ' wide')}
         </div>
 
+        ${d.user_name ? `
+        <div class="sec-title">用户策略（NPM）</div>
+        <div class="policy-box" id="policyBox" data-user="${esc(d.user_name)}">
+          <div class="policy-head">
+            <span>通过 NPM 的 <code>/api/v1/users/:user/policy</code> 读取与写入</span>
+            <button class="btn" data-act="load">重新加载</button>
+          </div>
+          <textarea class="policy-text" spellcheck="false" placeholder="点击「重新加载」读取 NPM 中的策略；保存会覆盖该用户策略"></textarea>
+          <div class="policy-foot">
+            <span class="policy-msg">未加载</span>
+            <button class="btn primary" data-act="save">保存到 NPM</button>
+          </div>
+        </div>` : ''}
+
         ${d.error ? `<div class="sec-title">错误信息</div><pre class="raw err">${esc(d.error)}</pre>` : ''}
         <div class="sec-title">原始响应（userToken 已脱敏）</div>
         <pre class="raw">${esc(d.raw_response || '（空）')}</pre>`;
 
       $('#overlay').classList.add('show');
+      if (d.user_name) bindPolicy(d.user_name);
     } catch (err) {
       toast('加载详情失败：' + err.message);
     }
+  }
+
+  /** 用户策略：按用户名读/写 NPM（密钥只在服务端，前端只发请求） */
+  function bindPolicy(user) {
+    const box = document.getElementById('policyBox');
+    if (!box) return;
+    const ta = box.querySelector('.policy-text');
+    const msg = box.querySelector('.policy-msg');
+    const setMsg = (text, cls) => {
+      msg.textContent = text;
+      msg.className = 'policy-msg ' + (cls || '');
+    };
+
+    async function load() {
+      setMsg('加载中…');
+      try {
+        const r = await api('/api/admin/npm/policy?user=' + encodeURIComponent(user));
+        if (r.policy && r.policy.policy) {
+          ta.value = JSON.stringify(r.policy.policy, null, 2);
+          setMsg('已加载（更新于 ' + (r.policy.updatedAt || '').replace('T', ' ').slice(0, 19) + '）', 'ok');
+        } else {
+          ta.value = '';
+          setMsg('NPM 中没有该用户策略，保存将新建', 'ok');
+        }
+      } catch (e) {
+        setMsg(e.message, 'bad');
+      }
+    }
+
+    async function save() {
+      let parsed;
+      try {
+        parsed = JSON.parse(ta.value || '{}');
+      } catch {
+        setMsg('JSON 格式不正确，未保存', 'bad');
+        return;
+      }
+      setMsg('保存中…');
+      try {
+        await api('/api/admin/npm/policy', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ user, policy: parsed })
+        });
+        setMsg('已保存到 NPM', 'ok');
+      } catch (e) {
+        setMsg(e.message, 'bad');
+      }
+    }
+
+    box.querySelector('[data-act="load"]').addEventListener('click', load);
+    box.querySelector('[data-act="save"]').addEventListener('click', save);
+    load();
   }
 
   function closeDetail() { $('#overlay').classList.remove('show'); }
@@ -776,6 +908,77 @@
       date_from: f.date_from, date_to: f.date_to
     });
     window.location.href = '/api/admin/export.csv?' + p.toString();
+  });
+
+  /* ---------------- NPM 联动配置 ---------------- */
+  const npmOverlay = $('#npmOverlay');
+
+  async function loadNpmConfig() {
+    try {
+      const cfg = await api('/api/admin/npm');
+      $('#npmBase').value = cfg.api_base || '';
+      $('#npmKey').value = '';
+      $('#npmState').textContent = cfg.has_key
+        ? '已配置密钥：' + cfg.key_masked + '（留空则保持不变）'
+        : '尚未配置密钥';
+    } catch (e) {
+      $('#npmState').textContent = '读取配置失败：' + e.message;
+    }
+  }
+
+  $('#linkage').addEventListener('click', () => {
+    loadNpmConfig();
+    npmOverlay.classList.add('show');
+  });
+  $('#npmClose').addEventListener('click', () => npmOverlay.classList.remove('show'));
+  npmOverlay.addEventListener('click', (e) => {
+    if (e.target === npmOverlay) npmOverlay.classList.remove('show');
+  });
+
+  $('#npmTest').addEventListener('click', async () => {
+    $('#npmState').textContent = '测试中…';
+    try {
+      const r = await api('/api/admin/npm/status');
+      const info = r.info || {};
+      $('#npmState').textContent =
+        '连接正常：' + (info.name || '未命名密钥') + ' · 权限 ' + ((info.scopes || []).join(', ') || '无');
+    } catch (e) {
+      $('#npmState').textContent = '连接失败：' + e.message;
+    }
+  });
+
+  $('#npmSave').addEventListener('click', async () => {
+    const api_base = $('#npmBase').value.trim();
+    const api_key = $('#npmKey').value.trim();
+    if (!api_base) {
+      $('#npmState').textContent = '请填写 API 地址';
+      return;
+    }
+    $('#npmState').textContent = '保存并验证中…';
+    try {
+      const r = await api('/api/admin/npm', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ api_base, api_key })
+      });
+      const info = r.info || {};
+      $('#npmState').textContent =
+        '已保存：' + (info.name || '') + ' · 权限 ' + ((info.scopes || []).join(', ') || '无');
+      $('#npmKey').value = '';
+      toast('NPM 联动已保存');
+    } catch (e) {
+      $('#npmState').textContent = '保存失败：' + e.message;
+    }
+  });
+
+  $('#npmClear').addEventListener('click', async () => {
+    try {
+      await api('/api/admin/npm', { method: 'DELETE' });
+      await loadNpmConfig();
+      toast('已清除 NPM 配置');
+    } catch (e) {
+      $('#npmState').textContent = '清除失败：' + e.message;
+    }
   });
 
   async function boot() {
